@@ -1,0 +1,132 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user settings, personalization, voice, and AI preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "themeMode": { "type": "string", "enum": ["DARK", "LIGHT", "SYSTEM"] },
+        "language": { "type": "string", "enum": ["AUTO", "EN", "HI", "HINGLISH"] },
+        "defaultModelId": { "type": "string", "description": "Selected ORION model tier identifier." },
+        "memoryEnabled": { "type": "boolean", "description": "Whether conversation memory is enabled with user consent." },
+        "personalInstructions": { "type": "string", "description": "User custom system instructions." },
+        "voiceLocale": { "type": "string", "description": "Preferred TTS/STT locale tag." },
+        "voiceSpeed": { "type": "number", "description": "Speech rate multiplier between 0.5 and 2.0." },
+        "voicePitch": { "type": "number", "description": "Speech pitch multiplier between 0.5 and 2.0." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "themeMode", "language", "defaultModelId", "memoryEnabled", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "AI chat conversation thread owned by a single user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "lastPreview": { "type": "string" },
+        "modeId": { "type": "string" },
+        "modelId": { "type": "string" },
+        "assistantId": { "type": "string" },
+        "pinned": { "type": "boolean" },
+        "archived": { "type": "boolean" },
+        "messageCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "title", "modeId", "modelId", "pinned", "archived", "messageCount", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Individual user or assistant turn inside a conversation.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "conversationId": { "type": "string" },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "content": { "type": "string" },
+        "modeId": { "type": "string" },
+        "modelLabel": { "type": "string" },
+        "attachmentName": { "type": "string" },
+        "attachmentType": { "type": "string" },
+        "edited": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "conversationId", "role", "content", "modeId", "edited", "createdAt", "updatedAt"]
+    },
+    "AiMemory": {
+      "title": "AiMemory",
+      "description": "User-approved memory item persisted across conversations.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "fact": { "type": "string" },
+        "category": { "type": "string", "enum": ["PREFERENCE", "WORK", "STUDY", "STYLE", "OTHER"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "fact", "category", "active", "createdAt", "updatedAt"]
+    },
+    "CustomAssistant": {
+      "title": "CustomAssistant",
+      "description": "User-created custom AI personality with dedicated system prompt.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "tagline": { "type": "string" },
+        "systemPrompt": { "type": "string" },
+        "preferredModelId": { "type": "string" },
+        "iconKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "name", "systemPrompt", "preferredModelId", "iconKey", "createdAt", "updatedAt"]
+    },
+    "SavedPrompt": {
+      "title": "SavedPrompt",
+      "description": "Reusable prompt template saved by the user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "promptText": { "type": "string" },
+        "category": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "title", "promptText", "category", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User preferences, personalization, and voice settings."
+    },
+    "/users/{userId}/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "User chat conversation metadata."
+    },
+    "/users/{userId}/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages inside a user conversation."
+    },
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/AiMemory" },
+      "description": "User-consented AI memories."
+    },
+    "/users/{userId}/assistants/{assistantId}": {
+      "schema": { "$ref": "#/entities/CustomAssistant" },
+      "description": "Custom AI assistant personalities."
+    },
+    "/users/{userId}/savedPrompts/{promptId}": {
+      "schema": { "$ref": "#/entities/SavedPrompt" },
+      "description": "Saved user prompt templates."
+    }
+  }
+}

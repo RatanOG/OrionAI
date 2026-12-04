@@ -1,0 +1,294 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId == userId &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.themeMode in ['DARK', 'LIGHT', 'SYSTEM'] &&
+             data.language in ['AUTO', 'EN', 'HI', 'HINGLISH'] &&
+             data.defaultModelId is string && data.defaultModelId.size() >= 1 && data.defaultModelId.size() <= 60 &&
+             data.memoryEnabled is bool &&
+             (!('personalInstructions' in data) || (data.personalInstructions is string && data.personalInstructions.size() <= 2000)) &&
+             (!('voiceLocale' in data) || (data.voiceLocale is string && data.voiceLocale.size() <= 20)) &&
+             (!('voiceSpeed' in data) || ((data.voiceSpeed is float || data.voiceSpeed is int) && data.voiceSpeed >= 0.5 && data.voiceSpeed <= 2.0)) &&
+             (!('voicePitch' in data) || ((data.voicePitch is float || data.voicePitch is int) && data.voicePitch >= 0.5 && data.voicePitch <= 2.0)) &&
+             (!('videoBackendUrl' in data) || (data.videoBackendUrl is string && data.videoBackendUrl.size() <= 300)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidConversation(data, userId) {
+      return data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             (!('lastPreview' in data) || (data.lastPreview is string && data.lastPreview.size() <= 300)) &&
+             data.modeId is string && data.modeId.size() >= 1 && data.modeId.size() <= 40 &&
+             data.modelId is string && data.modelId.size() >= 1 && data.modelId.size() <= 60 &&
+             (!('assistantId' in data) || (data.assistantId is string && data.assistantId.size() <= 128)) &&
+             data.pinned is bool &&
+             data.archived is bool &&
+             data.messageCount is int && data.messageCount >= 0 && data.messageCount <= 100000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChatMessage(data, userId, conversationId) {
+      return data.userId == userId &&
+             data.conversationId == conversationId &&
+             data.role in ['user', 'assistant'] &&
+             data.content is string && data.content.size() >= 1 && data.content.size() <= 60000 &&
+             data.modeId is string && data.modeId.size() >= 1 && data.modeId.size() <= 40 &&
+             (!('modelLabel' in data) || (data.modelLabel is string && data.modelLabel.size() <= 80)) &&
+             (!('attachmentName' in data) || (data.attachmentName is string && data.attachmentName.size() <= 200)) &&
+             (!('attachmentType' in data) || (data.attachmentType is string && data.attachmentType.size() <= 60)) &&
+             data.edited is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAiMemory(data, userId) {
+      return data.userId == userId &&
+             data.fact is string && data.fact.size() >= 1 && data.fact.size() <= 500 &&
+             data.category in ['PREFERENCE', 'WORK', 'STUDY', 'STYLE', 'OTHER'] &&
+             data.active is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCustomAssistant(data, userId) {
+      return data.userId == userId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+             (!('tagline' in data) || (data.tagline is string && data.tagline.size() <= 140)) &&
+             data.systemPrompt is string && data.systemPrompt.size() >= 1 && data.systemPrompt.size() <= 4000 &&
+             data.preferredModelId is string && data.preferredModelId.size() >= 1 && data.preferredModelId.size() <= 60 &&
+             data.iconKey is string && data.iconKey.size() >= 1 && data.iconKey.size() <= 40 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSavedPrompt(data, userId) {
+      return data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.promptText is string && data.promptText.size() >= 1 && data.promptText.size() <= 3000 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidVideoJob(data, userId) {
+      return data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.prompt is string && data.prompt.size() >= 1 && data.prompt.size() <= 4000 &&
+             data.mode in ['TEXT_TO_VIDEO', 'IMAGE_TO_VIDEO', 'STORY_TO_VIDEO'] &&
+             data.aspectRatio in ['16:9', '9:16', '1:1'] &&
+             data.resolution in ['480p', '720p', '1080p'] &&
+             data.durationMinutes is int && data.durationMinutes >= 1 && data.durationMinutes <= 60 &&
+             data.voiceLanguage in ['EN', 'HI', 'HINGLISH'] &&
+             data.musicMood in ['NONE', 'CINEMATIC', 'LOFI', 'ELECTRONIC', 'UPLIFTING'] &&
+             (data.musicVolume is float || data.musicVolume is int) && data.musicVolume >= 0.0 && data.musicVolume <= 1.0 &&
+             data.subtitlesEnabled is bool &&
+             data.fastPreset is bool &&
+             data.status in ['PLANNING', 'GENERATING_SCENES', 'EDITING', 'RENDERING', 'COMPLETED', 'FAILED'] &&
+             data.progressPercent is int && data.progressPercent >= 0 && data.progressPercent <= 100 &&
+             data.sceneCount is int && data.sceneCount >= 0 && data.sceneCount <= 200 &&
+             data.completedScenes is int && data.completedScenes >= 0 && data.completedScenes <= 200 &&
+             (!('scriptSummary' in data) || (data.scriptSummary is string && data.scriptSummary.size() <= 8000)) &&
+             data.providerName is string && data.providerName.size() >= 1 && data.providerName.size() <= 80 &&
+             (!('outputVideoPath' in data) || (data.outputVideoPath is string && data.outputVideoPath.size() <= 500)) &&
+             (!('errorMessage' in data) || (data.errorMessage is string && data.errorMessage.size() <= 1000)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidVideoScene(data, userId, jobId) {
+      return data.userId == userId &&
+             data.jobId == jobId &&
+             data.sceneNumber is int && data.sceneNumber >= 1 && data.sceneNumber <= 200 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.visualPrompt is string && data.visualPrompt.size() >= 1 && data.visualPrompt.size() <= 2000 &&
+             data.narrationText is string && data.narrationText.size() >= 1 && data.narrationText.size() <= 4000 &&
+             (!('subtitleText' in data) || (data.subtitleText is string && data.subtitleText.size() <= 4000)) &&
+             (!('overlayText' in data) || (data.overlayText is string && data.overlayText.size() <= 300)) &&
+             data.overlayPosition in ['TOP', 'CENTER', 'BOTTOM'] &&
+             data.transitionType in ['NONE', 'CROSSFADE', 'ZOOM_IN', 'PAN_RIGHT', 'SLIDE_LEFT', 'FADE_BLACK'] &&
+             data.durationSeconds is int && data.durationSeconds >= 1 && data.durationSeconds <= 120 &&
+             data.trimStartSec is int && data.trimStartSec >= 0 && data.trimStartSec < data.durationSeconds &&
+             data.trimEndSec is int && data.trimEndSec > data.trimStartSec && data.trimEndSec <= data.durationSeconds &&
+             data.status in ['PENDING', 'GENERATING', 'READY', 'FAILED'] &&
+             (!('localFramePath' in data) || (data.localFramePath is string && data.localFramePath.size() <= 500)) &&
+             (!('errorMessage' in data) || (data.errorMessage is string && data.errorMessage.size() <= 500)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'themeMode', 'language', 'defaultModelId', 'memoryEnabled', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'themeMode', 'language', 'defaultModelId', 'memoryEnabled', 'personalInstructions', 'voiceLocale', 'voiceSpeed', 'voicePitch', 'videoBackendUrl', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'themeMode', 'language', 'defaultModelId', 'memoryEnabled', 'personalInstructions', 'voiceLocale', 'voiceSpeed', 'voicePitch', 'videoBackendUrl', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /conversations/{conversationId} {
+        allow get: if isOwner(userId) && isValidId(conversationId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(conversationId) &&
+                         incoming().keys().hasAll(['userId', 'title', 'modeId', 'modelId', 'pinned', 'archived', 'messageCount', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'lastPreview', 'modeId', 'modelId', 'assistantId', 'pinned', 'archived', 'messageCount', 'createdAt', 'updatedAt']) &&
+                         isValidConversation(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(conversationId) &&
+                         isValidConversation(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'lastPreview', 'modeId', 'modelId', 'assistantId', 'pinned', 'archived', 'messageCount', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(conversationId);
+
+        match /messages/{messageId} {
+          allow get: if isOwner(userId) && isValidId(conversationId) && isValidId(messageId);
+          allow list: if isOwner(userId) && isValidId(conversationId);
+          allow create: if isOwner(userId) &&
+                           isValidId(conversationId) &&
+                           isValidId(messageId) &&
+                           incoming().keys().hasAll(['userId', 'conversationId', 'role', 'content', 'modeId', 'edited', 'createdAt', 'updatedAt']) &&
+                           incoming().keys().hasOnly(['userId', 'conversationId', 'role', 'content', 'modeId', 'modelLabel', 'attachmentName', 'attachmentType', 'edited', 'createdAt', 'updatedAt']) &&
+                           isValidChatMessage(incoming(), userId, conversationId);
+          allow update: if isOwner(userId) &&
+                           isValidId(conversationId) &&
+                           isValidId(messageId) &&
+                           isValidChatMessage(incoming(), userId, conversationId) &&
+                           incoming().userId == existing().userId &&
+                           incoming().conversationId == existing().conversationId &&
+                           incoming().role == existing().role &&
+                           incoming().createdAt == existing().createdAt &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['content', 'modelLabel', 'edited', 'updatedAt']);
+          allow delete: if isOwner(userId) && isValidId(conversationId) && isValidId(messageId);
+        }
+      }
+
+      match /memories/{memoryId} {
+        allow get: if isOwner(userId) && isValidId(memoryId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(memoryId) &&
+                         incoming().keys().hasAll(['userId', 'fact', 'category', 'active', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'fact', 'category', 'active', 'createdAt', 'updatedAt']) &&
+                         isValidAiMemory(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(memoryId) &&
+                         isValidAiMemory(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['fact', 'category', 'active', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(memoryId);
+      }
+
+      match /assistants/{assistantId} {
+        allow get: if isOwner(userId) && isValidId(assistantId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(assistantId) &&
+                         incoming().keys().hasAll(['userId', 'name', 'systemPrompt', 'preferredModelId', 'iconKey', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'tagline', 'systemPrompt', 'preferredModelId', 'iconKey', 'createdAt', 'updatedAt']) &&
+                         isValidCustomAssistant(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(assistantId) &&
+                         isValidCustomAssistant(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'tagline', 'systemPrompt', 'preferredModelId', 'iconKey', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(assistantId);
+      }
+
+      match /savedPrompts/{promptId} {
+        allow get: if isOwner(userId) && isValidId(promptId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(promptId) &&
+                         incoming().keys().hasAll(['userId', 'title', 'promptText', 'category', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'promptText', 'category', 'createdAt', 'updatedAt']) &&
+                         isValidSavedPrompt(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(promptId) &&
+                         isValidSavedPrompt(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'promptText', 'category', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(promptId);
+      }
+
+      match /videoJobs/{jobId} {
+        allow get: if isOwner(userId) && isValidId(jobId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(jobId) &&
+                         incoming().keys().hasAll(['userId', 'title', 'prompt', 'mode', 'aspectRatio', 'resolution', 'durationMinutes', 'voiceLanguage', 'musicMood', 'musicVolume', 'subtitlesEnabled', 'fastPreset', 'status', 'progressPercent', 'sceneCount', 'completedScenes', 'providerName', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'prompt', 'mode', 'aspectRatio', 'resolution', 'durationMinutes', 'voiceLanguage', 'musicMood', 'musicVolume', 'subtitlesEnabled', 'fastPreset', 'status', 'progressPercent', 'sceneCount', 'completedScenes', 'scriptSummary', 'providerName', 'outputVideoPath', 'errorMessage', 'createdAt', 'updatedAt']) &&
+                         isValidVideoJob(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(jobId) &&
+                         isValidVideoJob(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'resolution', 'aspectRatio', 'musicMood', 'musicVolume', 'subtitlesEnabled', 'fastPreset', 'status', 'progressPercent', 'sceneCount', 'completedScenes', 'scriptSummary', 'providerName', 'outputVideoPath', 'errorMessage', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(jobId);
+
+        match /scenes/{sceneId} {
+          allow get: if isOwner(userId) && isValidId(jobId) && isValidId(sceneId);
+          allow list: if isOwner(userId) && isValidId(jobId);
+          allow create: if isOwner(userId) &&
+                           isValidId(jobId) &&
+                           isValidId(sceneId) &&
+                           incoming().keys().hasAll(['userId', 'jobId', 'sceneNumber', 'title', 'visualPrompt', 'narrationText', 'overlayPosition', 'transitionType', 'durationSeconds', 'trimStartSec', 'trimEndSec', 'status', 'createdAt', 'updatedAt']) &&
+                           incoming().keys().hasOnly(['userId', 'jobId', 'sceneNumber', 'title', 'visualPrompt', 'narrationText', 'subtitleText', 'overlayText', 'overlayPosition', 'transitionType', 'durationSeconds', 'trimStartSec', 'trimEndSec', 'status', 'localFramePath', 'errorMessage', 'createdAt', 'updatedAt']) &&
+                           isValidVideoScene(incoming(), userId, jobId);
+          allow update: if isOwner(userId) &&
+                           isValidId(jobId) &&
+                           isValidId(sceneId) &&
+                           isValidVideoScene(incoming(), userId, jobId) &&
+                           incoming().userId == existing().userId &&
+                           incoming().jobId == existing().jobId &&
+                           incoming().createdAt == existing().createdAt &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['sceneNumber', 'title', 'visualPrompt', 'narrationText', 'subtitleText', 'overlayText', 'overlayPosition', 'transitionType', 'durationSeconds', 'trimStartSec', 'trimEndSec', 'status', 'localFramePath', 'errorMessage', 'updatedAt']);
+          allow delete: if isOwner(userId) && isValidId(jobId) && isValidId(sceneId);
+        }
+      }
+    }
+  }
+}

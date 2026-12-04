@@ -1,0 +1,6 @@
+{
+  "name": "Orion AI",
+  "description": "Your Intelligence. Beyond Limits. Advanced AI assistant with streaming chat, reasoning modes, document analysis, voice AI, image studio, personal hub, and AI video studio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
