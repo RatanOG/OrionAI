@@ -62,6 +62,13 @@ jobs:
               -validity 10000
           fi
 
+      - name: Show SHA-1 Fingerprint
+        run: |
+          keytool -list -v \
+            -keystore debug.keystore \
+            -storepass android \
+            -alias androiddebugkey | grep SHA1
+
       - name: Build Debug APK
         run: ./gradlew assembleDebug --no-daemon
 
