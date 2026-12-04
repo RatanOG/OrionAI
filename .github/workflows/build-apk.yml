@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -44,6 +44,12 @@ jobs:
             echo "GOOGLE_SERVICES_JSON secret is missing"
             exit 1
           fi
+
+      - name: Restore Stable Debug Keystore
+        uses: actions/cache@v4
+        with:
+          path: debug.keystore
+          key: orion-debug-keystore-v1
 
       - name: Grant Execute Permission
         run: chmod +x gradlew
