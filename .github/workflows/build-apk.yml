@@ -40,10 +40,27 @@ jobs:
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             echo "$GOOGLE_SERVICES_JSON" | base64 -d > app/google-services.json
+          else
+            echo "GOOGLE_SERVICES_JSON secret is missing"
+            exit 1
           fi
 
       - name: Grant Execute Permission
         run: chmod +x gradlew
+
+      - name: Create Android Debug Keystore
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -dname "CN=Android Debug,O=Android,C=US" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000
+          fi
 
       - name: Build Debug APK
         run: ./gradlew assembleDebug --no-daemon
