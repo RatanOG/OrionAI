@@ -33,21 +33,30 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.ai.CustomImageEndpointClient
 import com.example.data.OrionModels
 import com.example.data.UserProfile
+import com.example.media.CustomImageProviderConfig
+import com.example.media.LocalProviderPrefs
 import com.example.ui.components.OrionBrandLogo
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.ElectricBlueBright
+import com.example.ui.theme.ElectricCyan
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(
@@ -69,11 +78,27 @@ fun SettingsScreen(
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val customImageClient = remember { CustomImageEndpointClient() }
     var displayName by remember(userProfile.displayName) { mutableStateOf(userProfile.displayName) }
     var voiceSpeed by remember(userProfile.voiceSpeed) { mutableFloatStateOf(userProfile.voiceSpeed.toFloat()) }
     var voicePitch by remember(userProfile.voicePitch) { mutableFloatStateOf(userProfile.voicePitch.toFloat()) }
     var backendUrl by remember(userProfile.videoBackendUrl) { mutableStateOf(userProfile.videoBackendUrl) }
+    var customImgUrl by remember { mutableStateOf("") }
+    var customImgModel by remember { mutableStateOf("") }
+    var customImgKey by remember { mutableStateOf("") }
+    var customImgEnabled by remember { mutableStateOf(false) }
+    var customImgStatus by remember { mutableStateOf<String?>(null) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        val saved = LocalProviderPrefs.getImageProviderConfig(context)
+        customImgUrl = saved.endpointUrl
+        customImgModel = saved.modelName
+        customImgKey = saved.apiKey
+        customImgEnabled = saved.enabled
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -238,6 +263,122 @@ fun SettingsScreen(
                     Icon(Icons.Default.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Test ORION Voice")
+                }
+            }
+        }
+
+        // Optional Self-Hosted Unlimited Image Server (Automatic1111 / Forge / OpenAI-compatible)
+        item {
+            SettingsSectionCard(title = "Self-Hosted Unlimited Image Server") {
+                Text(
+                    text = "Connect your own Stable Diffusion WebUI / Forge (e.g. http://192.168.1.10:7860) or OpenAI-compatible server (/v1/images/generations) for unlimited zero-quota AI images & Video Studio scene frames. Saved strictly on this device.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Use Self-Hosted Image Server", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Routes Image Studio & Video scenes to your server instead of cloud quota",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = customImgEnabled,
+                        onCheckedChange = { enabled ->
+                            customImgEnabled = enabled
+                            scope.launch {
+                                LocalProviderPrefs.saveImageProviderConfig(
+                                    context = context,
+                                    endpointUrl = customImgUrl,
+                                    apiKey = customImgKey,
+                                    modelName = customImgModel,
+                                    enabled = enabled
+                                )
+                            }
+                        },
+                        modifier = Modifier.testTag("custom_image_server_switch")
+                    )
+                }
+                OutlinedTextField(
+                    value = customImgUrl,
+                    onValueChange = { customImgUrl = it },
+                    label = { Text("Server Endpoint URL") },
+                    placeholder = { Text("http://192.168.1.10:7860 or https://host/v1/images/generations") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("custom_image_url_input")
+                )
+                OutlinedTextField(
+                    value = customImgModel,
+                    onValueChange = { customImgModel = it },
+                    label = { Text("Model Name (optional, for OpenAI-compatible servers)") },
+                    placeholder = { Text("flux-schnell or sdxl") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("custom_image_model_input")
+                )
+                OutlinedTextField(
+                    value = customImgKey,
+                    onValueChange = { customImgKey = it },
+                    label = { Text("Bearer Token / API Key (optional, local only)") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("custom_image_key_input")
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                LocalProviderPrefs.saveImageProviderConfig(
+                                    context = context,
+                                    endpointUrl = customImgUrl,
+                                    apiKey = customImgKey,
+                                    modelName = customImgModel,
+                                    enabled = customImgEnabled
+                                )
+                                customImgStatus = "Saved locally on device."
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue, contentColor = Color.White),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.testTag("save_custom_image_server_button")
+                    ) {
+                        Text("Save Server")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                customImgStatus = "Testing server connection..."
+                                val cfg = CustomImageProviderConfig(
+                                    endpointUrl = customImgUrl,
+                                    apiKey = customImgKey,
+                                    modelName = customImgModel,
+                                    enabled = customImgEnabled
+                                )
+                                customImageClient.testConnection(cfg)
+                                    .onSuccess { msg -> customImgStatus = msg }
+                                    .onFailure { err -> customImgStatus = "Connection failed: ${err.localizedMessage}" }
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.testTag("test_custom_image_server_button")
+                    ) {
+                        Text("Test Connection")
+                    }
+                }
+                customImgStatus?.let { status ->
+                    Text(
+                        text = status,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ElectricCyan
+                    )
                 }
             }
         }

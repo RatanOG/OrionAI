@@ -7,12 +7,14 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.ai.CustomImageEndpointClient
 import com.example.ai.ImageAspectOption
 import com.example.ai.ImageStudioPreset
 import com.example.ai.OrionAiEngine
 import com.example.data.OrionRepository
 import com.example.data.VideoJob
 import com.example.data.VideoScene
+import com.example.media.LocalProviderPrefs
 import com.example.video.DeviceVideoCapabilities
 import com.example.video.DeviceVideoProfile
 import com.example.video.RemoteVeoClient
@@ -71,7 +73,8 @@ class VideoStudioViewModel(
     private val repository: OrionRepository,
     private val currentUserId: String,
     private val aiEngine: OrionAiEngine = OrionAiEngine(),
-    private val remoteVeoClient: RemoteVeoClient = RemoteVeoClient()
+    private val remoteVeoClient: RemoteVeoClient = RemoteVeoClient(),
+    private val customImageClient: CustomImageEndpointClient = CustomImageEndpointClient()
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(VideoStudioUiState())
@@ -969,7 +972,25 @@ class VideoStudioViewModel(
         referenceBitmap: Bitmap?
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
-            val bitmap = if (referenceBitmap != null) {
+            val customConfig = LocalProviderPrefs.getImageProviderConfig(context)
+            val bitmap = if (customConfig.isActive) {
+                if (referenceBitmap != null) {
+                    customImageClient.editImage(
+                        config = customConfig,
+                        sourceBitmap = referenceBitmap,
+                        instruction = "Transform into cinematic film frame matching this scene: ${scene.visualPrompt}",
+                        aspect = aspect
+                    )
+                } else {
+                    customImageClient.generateImage(
+                        config = customConfig,
+                        prompt = "Cinematic movie still, ultra-clean lighting, no text overlays: ${scene.visualPrompt}",
+                        aspect = aspect,
+                        preset = ImageStudioPreset.GENERAL,
+                        highRes = false
+                    )
+                }
+            } else if (referenceBitmap != null) {
                 aiEngine.editImage(
                     sourceBitmap = referenceBitmap,
                     instruction = "Transform into cinematic film frame matching this scene: ${scene.visualPrompt}",

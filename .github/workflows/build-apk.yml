@@ -84,6 +84,7 @@ jobs:
           gradle-version: 9.3.1
 
       - name: Configure Firebase Google Services
+        id: firebase_config
         shell: bash
         env:
           GOOGLE_SERVICES_JSON_SECRET: ${{ secrets.GOOGLE_SERVICES_JSON }}
@@ -91,9 +92,7 @@ jobs:
           set -euo pipefail
           TARGET_FILE="app/google-services.json"
 
-          if [ -f "$TARGET_FILE" ] && [ -s "$TARGET_FILE" ]; then
-            echo "Using existing ${TARGET_FILE} from repository checkout."
-          elif [ -n "${GOOGLE_SERVICES_JSON_SECRET:-}" ]; then
+          if [ -n "${GOOGLE_SERVICES_JSON_SECRET:-}" ]; then
             if printf '%s' "$GOOGLE_SERVICES_JSON_SECRET" | grep -q '^[[:space:]]*{'; then
               printf '%s' "$GOOGLE_SERVICES_JSON_SECRET" > "$TARGET_FILE"
             else
@@ -105,9 +104,14 @@ jobs:
               echo "::error::GOOGLE_SERVICES_JSON secret is not valid JSON or base64-encoded JSON."
               exit 1
             fi
-            echo "Restored ${TARGET_FILE} from GitHub Actions secret."
+            echo "Restored ${TARGET_FILE} from GitHub Actions secret GOOGLE_SERVICES_JSON."
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          elif [ -f "$TARGET_FILE" ] && [ -s "$TARGET_FILE" ]; then
+            echo "Using existing ${TARGET_FILE} from repository checkout."
+            echo "configured=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::app/google-services.json is not present and secret GOOGLE_SERVICES_JSON is not set. The debug APK will compile with an empty default_web_client_id placeholder, and Firebase Auth/Firestore/Cloud AI will require adding GOOGLE_SERVICES_JSON and rebuilding."
+            echo "::warning::app/google-services.json is missing and GitHub secret GOOGLE_SERVICES_JSON is not set. Add GOOGLE_SERVICES_JSON in Repository Settings -> Secrets and variables -> Actions and re-run this workflow to enable Google Sign-In and Firebase in the GitHub-built APK."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Create temporary debug keystore
@@ -130,7 +134,7 @@ jobs:
             printf '%s' "$DEBUG_KEYSTORE_BASE64_SECRET" | tr -d '\r\n ' | base64 -d > "$KEYSTORE_PATH"
             echo "Restored debug keystore from GitHub Actions secret."
           elif [ -f "./debug.keystore.base64" ] && [ -s "./debug.keystore.base64" ]; then
-            base64 -d ./debug.keystore.base64 > "$KEYSTORE_PATH"
+            tr -d '\r\n ' < ./debug.keystore.base64 | base64 -d > "$KEYSTORE_PATH"
             echo "Restored debug keystore from repository debug.keystore.base64."
           else
             "$KEYTOOL_BIN" -genkeypair \

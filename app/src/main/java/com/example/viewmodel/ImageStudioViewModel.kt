@@ -1,5 +1,6 @@
 package com.example.viewmodel
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -8,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.ai.AttachmentPayload
+import com.example.ai.CustomImageEndpointClient
 import com.example.ai.ImageAiProvider
 import com.example.ai.ImageAspectOption
 import com.example.ai.ImageStudioPreset
@@ -15,18 +17,25 @@ import com.example.ai.OrionAiEngine
 import com.example.ai.TextAiProvider
 import com.example.data.OrionModels
 import com.example.data.OrionModes
+import com.example.media.CustomImageProviderConfig
+import com.example.media.LocalPhotoEditParams
+import com.example.media.LocalPhotoEditor
+import com.example.media.LocalProviderPrefs
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val IMG_TAG = "ImageStudioVM"
 
 enum class ImageWorkspaceTab(val label: String) {
     GENERATE("Generate"),
-    EDIT("Edit / I2I"),
+    EDIT("AI Edit"),
+    LOCAL_EDIT("Local Edit"),
     UNDERSTAND("Understand")
 }
 
@@ -48,18 +57,41 @@ data class ImageStudioUiState(
     val sourceBitmap: Bitmap? = null,
     val sourceFileName: String = "",
     val analysisText: String = "",
+    val localParams: LocalPhotoEditParams = LocalPhotoEditParams(),
+    val customProviderActive: Boolean = false,
+    val activeProviderLabel: String = "ORION Cloud AI",
     val history: List<GeneratedImageItem> = emptyList(),
     val errorMessage: String? = null,
     val statusMessage: String? = null
 )
 
 class ImageStudioViewModel(
+    private val appContext: Context,
     private val imageProvider: ImageAiProvider,
-    private val textProvider: TextAiProvider
+    private val textProvider: TextAiProvider,
+    private val customImageClient: CustomImageEndpointClient = CustomImageEndpointClient()
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ImageStudioUiState())
     val uiState: StateFlow<ImageStudioUiState> = _uiState.asStateFlow()
+
+    private var currentCustomConfig: CustomImageProviderConfig = CustomImageProviderConfig()
+
+    init {
+        viewModelScope.launch {
+            LocalProviderPrefs.observeImageProviderConfig(appContext).collect { cfg ->
+                currentCustomConfig = cfg
+                _uiState.value = _uiState.value.copy(
+                    customProviderActive = cfg.isActive,
+                    activeProviderLabel = if (cfg.isActive) {
+                        "Self-Hosted Unlimited Server"
+                    } else {
+                        "ORION Cloud AI"
+                    }
+                )
+            }
+        }
+    }
 
     fun selectTab(tab: ImageWorkspaceTab) {
         _uiState.value = _uiState.value.copy(activeTab = tab, errorMessage = null)
@@ -85,12 +117,30 @@ class ImageStudioViewModel(
         )
     }
 
+    fun updateLocalEditParams(transform: (LocalPhotoEditParams) -> LocalPhotoEditParams) {
+        _uiState.value = _uiState.value.copy(
+            localParams = transform(_uiState.value.localParams),
+            errorMessage = null
+        )
+    }
+
+    fun resetLocalEditParams() {
+        _uiState.value = _uiState.value.copy(
+            localParams = LocalPhotoEditParams(),
+            errorMessage = null
+        )
+    }
+
     fun useCurrentAsEditSource() {
         val current = _uiState.value.currentBitmap ?: return
         _uiState.value = _uiState.value.copy(
             sourceBitmap = current,
-            sourceFileName = "ORION Generated Image",
-            activeTab = ImageWorkspaceTab.EDIT,
+            sourceFileName = "ORION Studio Image",
+            activeTab = if (_uiState.value.activeTab == ImageWorkspaceTab.LOCAL_EDIT) {
+                ImageWorkspaceTab.LOCAL_EDIT
+            } else {
+                ImageWorkspaceTab.EDIT
+            },
             errorMessage = null
         )
     }
@@ -107,6 +157,17 @@ class ImageStudioViewModel(
         _uiState.value = _uiState.value.copy(statusMessage = msg)
     }
 
+    private fun formatImageError(raw: String?): String {
+        val msg = raw.orEmpty()
+        val lower = msg.lowercase()
+        val isQuotaZero = "quota" in lower || "limit: 0" in lower || "resource_exhausted" in lower || "429" in lower
+        return if (isQuotaZero) {
+            "$msg\n\nTip: Use the 'Local Edit' tab for unlimited offline photo editing, configure a self-hosted Stable Diffusion / LocalAI server in Settings for unlimited AI generation, or upgrade Firebase to Blaze."
+        } else {
+            msg.ifBlank { "Image processing failed. Please try again." }
+        }
+    }
+
     fun generateImage(prompt: String) {
         val clean = prompt.trim()
         if (clean.isEmpty() || _uiState.value.isLoading) return
@@ -115,12 +176,22 @@ class ImageStudioViewModel(
         viewModelScope.launch {
             _uiState.value = state.copy(isLoading = true, errorMessage = null, statusMessage = null)
             try {
-                val bitmap = imageProvider.generateImage(
-                    prompt = clean,
-                    aspect = state.selectedAspect,
-                    preset = state.selectedPreset,
-                    highRes = state.highRes
-                )
+                val bitmap = if (currentCustomConfig.isActive) {
+                    customImageClient.generateImage(
+                        config = currentCustomConfig,
+                        prompt = clean,
+                        aspect = state.selectedAspect,
+                        preset = state.selectedPreset,
+                        highRes = state.highRes
+                    )
+                } else {
+                    imageProvider.generateImage(
+                        prompt = clean,
+                        aspect = state.selectedAspect,
+                        preset = state.selectedPreset,
+                        highRes = state.highRes
+                    )
+                }
                 val item = GeneratedImageItem(
                     id = System.currentTimeMillis().toString(),
                     prompt = clean,
@@ -131,14 +202,14 @@ class ImageStudioViewModel(
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
                     currentBitmap = bitmap,
-                    history = (listOf(item) + _uiState.value.history).take(12),
+                    history = (listOf(item) + _uiState.value.history).take(50),
                     errorMessage = null
                 )
             } catch (e: TimeoutCancellationException) {
                 Log.e(IMG_TAG, "Image generation timed out", e)
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
-                    errorMessage = "Image generation timed out after 60s. Please retry."
+                    errorMessage = "Image generation timed out. Please retry."
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -146,8 +217,7 @@ class ImageStudioViewModel(
                 Log.e(IMG_TAG, "Image generation failed", e)
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
-                    errorMessage = e.localizedMessage
-                        ?: "Image generation failed. Verify Firebase Blaze billing/quota for image generation."
+                    errorMessage = formatImageError(e.localizedMessage)
                 )
             }
         }
@@ -165,11 +235,20 @@ class ImageStudioViewModel(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null, statusMessage = null)
             try {
-                val edited = imageProvider.editImage(
-                    sourceBitmap = src,
-                    instruction = clean,
-                    aspect = _uiState.value.selectedAspect
-                )
+                val edited = if (currentCustomConfig.isActive) {
+                    customImageClient.editImage(
+                        config = currentCustomConfig,
+                        sourceBitmap = src,
+                        instruction = clean,
+                        aspect = _uiState.value.selectedAspect
+                    )
+                } else {
+                    imageProvider.editImage(
+                        sourceBitmap = src,
+                        instruction = clean,
+                        aspect = _uiState.value.selectedAspect
+                    )
+                }
                 val item = GeneratedImageItem(
                     id = System.currentTimeMillis().toString(),
                     prompt = "Edit: $clean",
@@ -180,13 +259,13 @@ class ImageStudioViewModel(
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
                     currentBitmap = edited,
-                    history = (listOf(item) + _uiState.value.history).take(12),
+                    history = (listOf(item) + _uiState.value.history).take(50),
                     errorMessage = null
                 )
             } catch (e: TimeoutCancellationException) {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
-                    errorMessage = "Image editing timed out after 60s. Please retry."
+                    errorMessage = "Image editing timed out. Please retry."
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -194,7 +273,51 @@ class ImageStudioViewModel(
                 Log.e(IMG_TAG, "Image edit failed", e)
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
-                    errorMessage = e.localizedMessage ?: "Image editing failed."
+                    errorMessage = formatImageError(e.localizedMessage)
+                )
+            }
+        }
+    }
+
+    /**
+     * 100% on-device, unlimited offline photo filter, crop, and poster text overlay engine.
+     */
+    fun applyLocalPhotoEdit() {
+        val src = _uiState.value.sourceBitmap
+        if (src == null) {
+            _uiState.value = _uiState.value.copy(errorMessage = "Pick a photo first to use Unlimited Local Edit.")
+            return
+        }
+        if (_uiState.value.isLoading) return
+        val params = _uiState.value.localParams
+
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null, statusMessage = null)
+            try {
+                val rendered = withContext(Dispatchers.Default) {
+                    LocalPhotoEditor.render(src, params)
+                }
+                val item = GeneratedImageItem(
+                    id = System.currentTimeMillis().toString(),
+                    prompt = "Local Edit (${params.filter.label})",
+                    preset = ImageStudioPreset.GENERAL,
+                    aspect = _uiState.value.selectedAspect,
+                    bitmap = rendered
+                )
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    currentBitmap = rendered,
+                    history = (listOf(item) + _uiState.value.history).take(50),
+                    statusMessage = "Rendered on-device (unlimited, zero cloud quota).",
+                    errorMessage = null
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(IMG_TAG, "Local photo render failed", e)
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    errorMessage = e.localizedMessage ?: "Failed to render local photo edit."
                 )
             }
         }
@@ -247,10 +370,14 @@ class ImageStudioViewModel(
     }
 
     companion object {
-        fun provideFactory(): ViewModelProvider.Factory = viewModelFactory {
+        fun provideFactory(appContext: Context): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val engine = OrionAiEngine()
-                ImageStudioViewModel(imageProvider = engine, textProvider = engine)
+                ImageStudioViewModel(
+                    appContext = appContext.applicationContext,
+                    imageProvider = engine,
+                    textProvider = engine
+                )
             }
         }
     }

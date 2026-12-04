@@ -83,6 +83,9 @@ fun ImageWorkspaceScreen(
     onGenerate: (String) -> Unit,
     onEdit: (String) -> Unit,
     onUnderstand: (String) -> Unit,
+    onUpdateLocalParams: ((com.example.media.LocalPhotoEditParams) -> com.example.media.LocalPhotoEditParams) -> Unit,
+    onResetLocalParams: () -> Unit,
+    onApplyLocalEdit: () -> Unit,
     onUseCurrentForEdit: () -> Unit,
     onSelectHistory: (com.example.viewmodel.GeneratedImageItem) -> Unit,
     onStatusMessage: (String) -> Unit,
@@ -117,9 +120,14 @@ fun ImageWorkspaceScreen(
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Generate art, logos, thumbnails & wallpapers, edit photos, or analyze visuals.",
+                    text = "Generate art, logos & wallpapers, edit photos offline with zero quota, or analyze visuals.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "AI Engine: ${state.activeProviderLabel} • Local Edit: Unlimited Offline",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ElectricCyan
                 )
             }
         }
@@ -256,68 +264,82 @@ fun ImageWorkspaceScreen(
             }
         }
 
-        // Prompt Input + Action Button
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = prompt,
-                    onValueChange = { prompt = it },
-                    minLines = 3,
-                    maxLines = 5,
-                    shape = RoundedCornerShape(16.dp),
-                    label = {
-                        Text(
-                            when (state.activeTab) {
-                                ImageWorkspaceTab.GENERATE -> "Describe the image, logo, thumbnail, or wallpaper..."
-                                ImageWorkspaceTab.EDIT -> "Describe how to transform or edit the image..."
-                                ImageWorkspaceTab.UNDERSTAND -> "Ask a question about this image (optional)..."
-                            }
-                        )
-                    },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = ElectricBlue,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("image_prompt_input")
+        // Local Unlimited Photo Editor OR AI Prompt Input + Action Button
+        if (state.activeTab == ImageWorkspaceTab.LOCAL_EDIT) {
+            item {
+                LocalPhotoEditorSection(
+                    params = state.localParams,
+                    hasSourceBitmap = state.sourceBitmap != null,
+                    isBusy = state.isLoading,
+                    onUpdateParams = onUpdateLocalParams,
+                    onReset = onResetLocalParams,
+                    onApplyRender = onApplyLocalEdit
                 )
+            }
+        } else {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = prompt,
+                        onValueChange = { prompt = it },
+                        minLines = 3,
+                        maxLines = 5,
+                        shape = RoundedCornerShape(16.dp),
+                        label = {
+                            Text(
+                                when (state.activeTab) {
+                                    ImageWorkspaceTab.GENERATE -> "Describe the image, logo, thumbnail, or wallpaper..."
+                                    ImageWorkspaceTab.EDIT -> "Describe how to transform or edit the image..."
+                                    else -> "Ask a question about this image (optional)..."
+                                }
+                            )
+                        },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = ElectricBlue,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("image_prompt_input")
+                    )
 
-                Button(
-                    onClick = {
-                        when (state.activeTab) {
-                            ImageWorkspaceTab.GENERATE -> onGenerate(prompt)
-                            ImageWorkspaceTab.EDIT -> onEdit(prompt)
-                            ImageWorkspaceTab.UNDERSTAND -> onUnderstand(prompt)
-                        }
-                    },
-                    enabled = !state.isLoading && (state.activeTab == ImageWorkspaceTab.UNDERSTAND || prompt.isNotBlank()),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue, contentColor = Color.White),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("image_action_button")
-                ) {
-                    Icon(
-                        imageVector = when (state.activeTab) {
-                            ImageWorkspaceTab.GENERATE -> Icons.Default.AutoAwesome
-                            ImageWorkspaceTab.EDIT -> Icons.Default.Edit
-                            ImageWorkspaceTab.UNDERSTAND -> Icons.Default.Visibility
+                    Button(
+                        onClick = {
+                            when (state.activeTab) {
+                                ImageWorkspaceTab.GENERATE -> onGenerate(prompt)
+                                ImageWorkspaceTab.EDIT -> onEdit(prompt)
+                                ImageWorkspaceTab.UNDERSTAND -> onUnderstand(prompt)
+                                ImageWorkspaceTab.LOCAL_EDIT -> onApplyLocalEdit()
+                            }
                         },
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = when {
-                            state.isLoading -> "Processing with ORION Vision..."
-                            state.activeTab == ImageWorkspaceTab.GENERATE -> "Generate ${state.selectedPreset.label}"
-                            state.activeTab == ImageWorkspaceTab.EDIT -> "Apply AI Edit"
-                            else -> "Analyze Image"
-                        },
-                        style = MaterialTheme.typography.labelLarge
-                    )
+                        enabled = !state.isLoading && (state.activeTab == ImageWorkspaceTab.UNDERSTAND || prompt.isNotBlank()),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue, contentColor = Color.White),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .testTag("image_action_button")
+                    ) {
+                        Icon(
+                            imageVector = when (state.activeTab) {
+                                ImageWorkspaceTab.GENERATE -> Icons.Default.AutoAwesome
+                                ImageWorkspaceTab.EDIT -> Icons.Default.Edit
+                                else -> Icons.Default.Visibility
+                            },
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = when {
+                                state.isLoading -> "Processing with ORION Vision..."
+                                state.activeTab == ImageWorkspaceTab.GENERATE -> "Generate ${state.selectedPreset.label}"
+                                state.activeTab == ImageWorkspaceTab.EDIT -> "Apply AI Edit"
+                                else -> "Analyze Image"
+                            },
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
                 }
             }
         }

@@ -181,7 +181,7 @@ private fun AuthenticatedOrionShell(
     )
     val imageVm: ImageStudioViewModel = viewModel(
         key = "image_$currentUserId",
-        factory = ImageStudioViewModel.provideFactory()
+        factory = ImageStudioViewModel.provideFactory(context.applicationContext)
     )
     val videoVm: VideoStudioViewModel = viewModel(
         key = "video_$currentUserId",
@@ -397,6 +397,9 @@ private fun AuthenticatedOrionShell(
                                     onGenerate = imageVm::generateImage,
                                     onEdit = imageVm::editSourceImage,
                                     onUnderstand = imageVm::understandSourceImage,
+                                    onUpdateLocalParams = imageVm::updateLocalEditParams,
+                                    onResetLocalParams = imageVm::resetLocalEditParams,
+                                    onApplyLocalEdit = imageVm::applyLocalPhotoEdit,
                                     onUseCurrentForEdit = imageVm::useCurrentAsEditSource,
                                     onSelectHistory = imageVm::selectHistoryItem,
                                     onStatusMessage = imageVm::setStatus

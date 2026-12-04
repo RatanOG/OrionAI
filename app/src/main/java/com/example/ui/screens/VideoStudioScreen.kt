@@ -157,9 +157,9 @@ fun VideoStudioScreen(
         }
     }
 
-    // Multi-photo picker for 100% Local Image-to-Video timeline project
+    // Multi-photo picker for 100% Local Image-to-Video timeline project (unlimited scenes)
     val localMultiPhotoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 12)
+        contract = ActivityResultContracts.PickMultipleVisualMedia()
     ) { uris ->
         if (uris.isNotEmpty()) {
             onCreateLocalPhotoProject(localProjectTitle, uris)
