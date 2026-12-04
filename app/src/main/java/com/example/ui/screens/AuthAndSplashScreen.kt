@@ -112,22 +112,35 @@ fun OrionSplashOverlay(onFinished: () -> Unit) {
 }
 
 @Composable
-fun AuthScreen(onAuthSuccess: () -> Unit) {
+fun AuthScreen(
+    onAuthSuccess: () -> Unit,
+    firebaseConfigured: Boolean = true
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     var isLoading by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(Unit) {
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = onAuthSuccess,
-            onUnauthenticated = { /* Interactive button remains visible */ },
-            scope = scope
+    var errorMessage by remember(firebaseConfigured) {
+        mutableStateOf(
+            if (firebaseConfigured) {
+                null
+            } else {
+                "Firebase configuration (app/google-services.json) is missing in this build. Add GOOGLE_SERVICES_JSON to GitHub Actions secrets and rebuild to enable Google Sign-In and cloud features."
+            }
         )
+    }
+
+    LaunchedEffect(firebaseConfigured) {
+        if (firebaseConfigured) {
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = onAuthSuccess,
+                onUnauthenticated = { /* Interactive button remains visible */ },
+                scope = scope
+            )
+        }
     }
 
     Box(

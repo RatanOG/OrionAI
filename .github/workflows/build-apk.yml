@@ -58,13 +58,62 @@ jobs:
             exit 1
           fi
 
-      - name: Set up Gradle 9.3.1
+      - name: Set up Android SDK components
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK_ROOT" ] || [ ! -d "$SDK_ROOT" ]; then
+            echo "::error::Android SDK directory was not found on the runner."
+            exit 1
+          fi
+
+          SDKMANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKMANAGER" ]; then
+            set +o pipefail
+            yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+            set -o pipefail
+            "$SDKMANAGER" "platform-tools" "platforms;android-36" "platforms;android-36.1" "build-tools;36.0.0" >/dev/null 2>&1 || true
+          else
+            echo "sdkmanager not found at ${SDKMANAGER}; continuing with preinstalled Android SDK."
+          fi
+
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 9.3.1
 
+      - name: Configure Firebase Google Services
+        shell: bash
+        env:
+          GOOGLE_SERVICES_JSON_SECRET: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          set -euo pipefail
+          TARGET_FILE="app/google-services.json"
+
+          if [ -f "$TARGET_FILE" ] && [ -s "$TARGET_FILE" ]; then
+            echo "Using existing ${TARGET_FILE} from repository checkout."
+          elif [ -n "${GOOGLE_SERVICES_JSON_SECRET:-}" ]; then
+            if printf '%s' "$GOOGLE_SERVICES_JSON_SECRET" | grep -q '^[[:space:]]*{'; then
+              printf '%s' "$GOOGLE_SERVICES_JSON_SECRET" > "$TARGET_FILE"
+            else
+              printf '%s' "$GOOGLE_SERVICES_JSON_SECRET" | tr -d '\r\n ' | base64 -d > "$TARGET_FILE"
+            fi
+
+            if ! python3 -m json.tool "$TARGET_FILE" >/dev/null 2>&1; then
+              rm -f "$TARGET_FILE"
+              echo "::error::GOOGLE_SERVICES_JSON secret is not valid JSON or base64-encoded JSON."
+              exit 1
+            fi
+            echo "Restored ${TARGET_FILE} from GitHub Actions secret."
+          else
+            echo "::warning::app/google-services.json is not present and secret GOOGLE_SERVICES_JSON is not set. The debug APK will compile with an empty default_web_client_id placeholder, and Firebase Auth/Firestore/Cloud AI will require adding GOOGLE_SERVICES_JSON and rebuilding."
+          fi
+
       - name: Create temporary debug keystore
         shell: bash
+        env:
+          DEBUG_KEYSTORE_BASE64_SECRET: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
           KEYSTORE_PATH="./debug.keystore"
@@ -75,8 +124,14 @@ jobs:
             exit 1
           fi
 
-          if [ -f "$KEYSTORE_PATH" ]; then
+          if [ -f "$KEYSTORE_PATH" ] && [ -s "$KEYSTORE_PATH" ]; then
             echo "Debug keystore already exists; skipping generation."
+          elif [ -n "${DEBUG_KEYSTORE_BASE64_SECRET:-}" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64_SECRET" | tr -d '\r\n ' | base64 -d > "$KEYSTORE_PATH"
+            echo "Restored debug keystore from GitHub Actions secret."
+          elif [ -f "./debug.keystore.base64" ] && [ -s "./debug.keystore.base64" ]; then
+            base64 -d ./debug.keystore.base64 > "$KEYSTORE_PATH"
+            echo "Restored debug keystore from repository debug.keystore.base64."
           else
             "$KEYTOOL_BIN" -genkeypair \
               -keystore "$KEYSTORE_PATH" \
@@ -92,9 +147,13 @@ jobs:
           fi
 
           if [ ! -f "$KEYSTORE_PATH" ] || [ ! -s "$KEYSTORE_PATH" ]; then
-            echo "::error::Failed to create temporary debug keystore at ${KEYSTORE_PATH}."
+            echo "::error::Failed to prepare debug keystore at ${KEYSTORE_PATH}."
             exit 1
           fi
+
+      - name: Run unit tests
+        shell: bash
+        run: gradle :app:testDebugUnitTest --tests "com.example.ExampleUnitTest" --stacktrace --no-daemon
 
       - name: Build debug APK
         shell: bash
@@ -218,7 +277,7 @@ jobs:
           **Important Notes:**
           - This APK is intended for testing only.
           - This APK is not a Play Store production release.
-          - This APK is signed only with a temporary debug keystore.
+          - This APK is signed only with a debug keystore.
           EOF
           )"
 

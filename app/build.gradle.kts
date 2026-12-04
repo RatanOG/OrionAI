@@ -20,6 +20,33 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    // Ensure R.string.default_web_client_id resolves at compile time even when
+    // app/google-services.json is absent in external CI (missingGoogleServicesStrategy = WARN).
+    // When app/google-services.json is present with a matching Web OAuth client (client_type: 3),
+    // the Google Services plugin generates the real client ID and this empty placeholder is skipped.
+    val googleServicesContent = providers
+      .fileContents(layout.projectDirectory.file("google-services.json"))
+      .asText
+      .orNull
+    val hasWebOAuthClient = googleServicesContent != null &&
+      googleServicesContent.contains(applicationId.orEmpty()) &&
+      Regex("\"client_type\"\\s*:\\s*3").containsMatchIn(googleServicesContent)
+    if (!hasWebOAuthClient) {
+      logger.warn(
+        "ORION AI: app/google-services.json is missing or lacks a Web OAuth client (client_type: 3) for $applicationId. " +
+          "Using an empty default_web_client_id placeholder for compilation; provide app/google-services.json (or GOOGLE_SERVICES_JSON secret in CI) for Google Sign-In."
+      )
+      resValue("string", "default_web_client_id", "")
+    }
+
+    val firebaseAppletConfig = providers
+      .fileContents(layout.projectDirectory.file("src/main/res/values/firebase_applet_config.xml"))
+      .asText
+      .orNull
+    if (firebaseAppletConfig == null || !firebaseAppletConfig.contains("firestore_database_id")) {
+      resValue("string", "firestore_database_id", "(default)")
+    }
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -62,6 +89,7 @@ android {
   buildFeatures {
     compose = true
     buildConfig = true
+    resValues = true
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {

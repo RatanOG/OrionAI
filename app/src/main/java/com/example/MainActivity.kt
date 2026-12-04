@@ -61,6 +61,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.core.authStateFlow
 import com.example.core.configureAppCheck
+import com.example.core.isFirebaseConfigured
 import com.example.core.signOutOrion
 import com.example.data.OrionRepository
 import com.example.data.UiState
@@ -115,9 +116,9 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun OrionRootApp() {
+    val context = LocalContext.current
     var splashDone by remember { mutableStateOf(false) }
-    val currentUser by Firebase.auth.authStateFlow()
-        .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+    val firebaseConfigured = remember(context) { isFirebaseConfigured(context) }
 
     if (!splashDone) {
         OrionTheme(themeMode = "DARK") {
@@ -126,10 +127,26 @@ private fun OrionRootApp() {
         return
     }
 
+    if (!firebaseConfigured) {
+        OrionTheme(themeMode = "DARK") {
+            AuthScreen(
+                onAuthSuccess = {},
+                firebaseConfigured = false
+            )
+        }
+        return
+    }
+
+    val currentUser by Firebase.auth.authStateFlow()
+        .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+
     val user = currentUser
     if (user == null) {
         OrionTheme(themeMode = "DARK") {
-            AuthScreen(onAuthSuccess = { /* authStateFlow reacts automatically */ })
+            AuthScreen(
+                onAuthSuccess = { /* authStateFlow reacts automatically */ },
+                firebaseConfigured = true
+            )
         }
     } else {
         key(user.uid) {
